@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Unsere Reisen – Michelle &amp; ich</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  :root { --pin: #d6336c; --home: #2b8a3e; --text: #222; --muted: #666; --bg: #fafafa; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; font-family: "Segoe UI", system-ui, sans-serif; color: var(--text); }
+  .app { display: flex; height: 100vh; }
+  aside {
+    width: 320px; min-width: 260px; background: var(--bg); border-right: 1px solid #ddd;
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  header { padding: 18px 18px 10px; }
+  header h1 { font-size: 20px; margin: 0 0 4px; }
+  header p { margin: 0; font-size: 13px; color: var(--muted); }
+  .stats { display: flex; gap: 8px; padding: 6px 18px 12px; }
+  .stat { flex: 1; background: #fff; border: 1px solid #e5e5e5; border-radius: 8px; padding: 8px; text-align: center; }
+  .stat b { display: block; font-size: 20px; }
+  .stat span { font-size: 11px; color: var(--muted); }
+  .filters { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 18px 12px; }
+  .filters button {
+    border: 1px solid #ccc; background: #fff; border-radius: 999px; padding: 4px 10px;
+    font-size: 12px; cursor: pointer;
+  }
+  .filters button.active { background: #222; color: #fff; border-color: #222; }
+  ul { list-style: none; margin: 0; padding: 0 10px 18px; overflow-y: auto; flex: 1; }
+  .group { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); padding: 12px 8px 4px; }
+  li.item { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 6px; cursor: pointer; }
+  li.item:hover { background: #eee; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0; }
+  .item .name { font-size: 14px; }
+  .item .when { font-size: 12px; color: var(--muted); }
+  #map { flex: 1; }
+  .pin {
+    width: 26px; height: 26px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg);
+    border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.4);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .pin span { transform: rotate(45deg); color: #fff; font-size: 13px; font-weight: 600; }
+  .popup h3 { margin: 0 0 4px; font-size: 15px; }
+  .popup div { font-size: 13px; color: #444; }
+  @media (max-width: 700px) {
+    .app { flex-direction: column-reverse; }
+    aside { width: 100%; height: 42vh; border-right: 0; border-top: 1px solid #ddd; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside>
+    <header>
+      <h1>Unsere Reisen ❤</h1>
+      <p>Orte, an denen wir übernachtet haben</p>
+    </header>
+    <div class="stats" id="stats"></div>
+    <div class="filters" id="filters"></div>
+    <ul id="list"></ul>
+  </aside>
+  <div id="map"></div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+// Besuche: [Jahr, Monatsangabe zur Anzeige, Sortiermonat]; Jahr "" = ohne festes Datum
+const ORTE = [
+  { name: "Viehhofen",              land: "Österreich",  lat: 47.3667, lng: 12.7333, besuche: [["2023","April",4]] },
+  { name: "Cavallino-Treporti",     land: "Italien",     lat: 45.4680, lng: 12.4970, besuche: [["2023","August",8]] },
+  { name: "Esslingen am Neckar",    land: "Deutschland", lat: 48.7406, lng: 9.3108,  besuche: [["2023","Silvester 23/24",12]] },
+  { name: "Mülhausen (Mulhouse)",   land: "Frankreich",  lat: 47.7508, lng: 7.3359,  besuche: [["2024","September",9]] },
+  { name: "Köngen",                 land: "Deutschland", lat: 48.6810, lng: 9.3660,  besuche: [["2024","Silvester 24/25",12]] },
+  { name: "Wien",                   land: "Österreich",  lat: 48.2082, lng: 16.3738, besuche: [["2025","März",3]] },
+  { name: "Erding",                 land: "Deutschland", lat: 48.3064, lng: 11.9076, besuche: [["2025","April",4]] },
+  { name: "Ranco (Lago Maggiore)",  land: "Italien",     lat: 45.7970, lng: 8.5710,  besuche: [["2025","Juli",7],["2026","November",11]] },
+  { name: "Gutenzell-Hürbel",       land: "Deutschland", lat: 48.1170, lng: 9.9960,  besuche: [["2025","September",9]] },
+  { name: "Überherrn",              land: "Deutschland", lat: 49.2450, lng: 6.6980,  besuche: [["2025","November",11]] },
+  { name: "Oberammergau",           land: "Deutschland", lat: 47.5975, lng: 11.0650, besuche: [["2026","Februar/März",2]] },
+  { name: "Mallorca",               land: "Spanien",     lat: 39.6200, lng: 2.9800,  besuche: [["2026","März/April",3]] },
+  { name: "Rue (bei Bitche)",       land: "Frankreich",  lat: 49.0526, lng: 7.4287,  besuche: [["2026","Mai",5]] },
+  { name: "Immenstaad am Bodensee", land: "Deutschland", lat: 47.6660, lng: 9.3680,  besuche: [["2026","Juni",6]] },
+  { name: "Toskana",                land: "Italien",     lat: 43.3500, lng: 11.1000, besuche: [["2026","Oktober",10]] },
+  { name: "Weinheim",               land: "Deutschland", lat: 49.5480, lng: 8.6690,  besuche: [["","immer wieder",0]] },
+  { name: "Karlsruhe",              land: "Deutschland", lat: 49.0069, lng: 8.4037,  besuche: [["","immer wieder",0]] },
+  { name: "Starzach-Bierlingen",    land: "Deutschland", lat: 48.4436, lng: 8.8208,  besuche: [["","Zuhause",0]], home: true }
+];
+
+const map = L.map("map");
+// Esri-Kacheln: funktionieren ohne Schlüssel, auch wenn die Datei lokal per Doppelklick geöffnet wird
+L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", {
+  maxZoom: 18,
+  attribution: 'Karte &copy; Esri, HERE, Garmin, &copy; OpenStreetMap-Mitwirkende'
+}).addTo(map);
+
+const farbe = o => o.home ? "#2b8a3e" : "#d6336c";
+const anzeige = b => b[0] && !b[1].startsWith("Silvester") ? `${b[1]} ${b[0]}` : b[1];
+
+ORTE.forEach(o => {
+  o.marker = L.marker([o.lat, o.lng], {
+    title: o.name,
+    icon: L.divIcon({
+      className: "",
+      html: `<div class="pin" style="background:${farbe(o)}"><span>${o.home ? "⌂" : ""}</span></div>`,
+      iconSize: [26, 26], iconAnchor: [13, 26], popupAnchor: [0, -24]
+    })
+  }).bindPopup(`<div class="popup"><h3>${o.name}</h3><div>${o.land}</div>` +
+               `<div>${o.besuche.map(anzeige).join("<br>")}</div></div>`)
+    .addTo(map);
+});
+
+// Statistik
+document.getElementById("stats").innerHTML = `
+  <div class="stat"><b>${ORTE.length}</b><span>Orte</span></div>
+  <div class="stat"><b>${new Set(ORTE.map(o => o.land)).size}</b><span>Länder</span></div>`;
+
+// Jahresfilter
+const jahre = ["Alle", "2023", "2024", "2025", "2026"];
+let aktiv = "Alle";
+const fEl = document.getElementById("filters");
+jahre.forEach(j => {
+  const b = document.createElement("button");
+  b.textContent = j;
+  b.onclick = () => { aktiv = j; render(); };
+  fEl.appendChild(b);
+});
+
+function render() {
+  [...fEl.children].forEach(b => b.classList.toggle("active", b.textContent === aktiv));
+  const list = document.getElementById("list");
+  list.innerHTML = "";
+
+  const eintraege = [];
+  ORTE.forEach(o => o.besuche.forEach(b => {
+    if (aktiv === "Alle" || b[0] === aktiv) eintraege.push({ o, b });
+  }));
+  const sichtbar = new Set(eintraege.map(e => e.o));
+  ORTE.forEach(o => sichtbar.has(o) ? o.marker.addTo(map) : map.removeLayer(o.marker));
+
+  const gruppen = {};
+  eintraege.forEach(e => {
+    const g = e.b[0] || (e.o.home ? "Zuhause" : "Immer wieder");
+    (gruppen[g] = gruppen[g] || []).push(e);
+  });
+  const rang = g => /^\d{4}$/.test(g) ? g : g === "Immer wieder" ? "9998" : "9999";
+  Object.keys(gruppen).sort((a, b) => rang(a).localeCompare(rang(b))).forEach(g => {
+    const h = document.createElement("li");
+    h.className = "group"; h.textContent = g;
+    list.appendChild(h);
+    gruppen[g].sort((a, b) => a.b[2] - b.b[2]).forEach(({ o, b }) => {
+      const li = document.createElement("li");
+      li.className = "item";
+      li.innerHTML = `<span class="dot" style="background:${farbe(o)}"></span>
+        <div><div class="name">${o.name}</div><div class="when">${anzeige(b)} · ${o.land}</div></div>`;
+      li.onclick = () => { map.flyTo([o.lat, o.lng], 10, { duration: .8 }); o.marker.openPopup(); };
+      list.appendChild(li);
+    });
+  });
+
+  if (sichtbar.size) {
+    map.fitBounds(L.latLngBounds([...sichtbar].map(o => [o.lat, o.lng])), { padding: [40, 40], maxZoom: 10 });
+  }
+}
+render();
+</script>
+</body>
+</html>
